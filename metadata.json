@@ -1,0 +1,6 @@
+{
+  "name": "DevMock AI",
+  "description": "Dynamic AI technical interview simulator with distinct interviewer personalities, voice input, and real-time scoring feedback.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
