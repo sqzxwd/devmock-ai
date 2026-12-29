@@ -1,5 +1,7 @@
 import { PERSONAS } from '../data/interviewBank';
+import { QUESTION_RU } from '../data/i18n';
 import type {
+  AppLocale,
   EvaluationResult,
   HireVerdict,
   InterviewQuestion,
@@ -59,6 +61,39 @@ const TRADEOFF_SIGNALS = [
   'cache',
 ];
 
+const RU_TRADEOFF_SIGNALS = [
+  'компромисс',
+  'вместо',
+  'однако',
+  'при этом',
+  'поэтому',
+  'за счет',
+  'задержка',
+  'задержк',
+  'латент',
+  'пропускн',
+  'памят',
+  'сложност',
+  'крайн',
+  'отказ',
+  'узк',
+  'масштаб',
+  'стоимост',
+  'сначала',
+  'во-вторых',
+  'затем',
+  'потому что',
+  'нагрузк',
+  'таймаут',
+  'бэкпреш',
+  'кэш',
+  'кеш',
+  'изоляц',
+  'мс',
+  'tco',
+  'риск',
+];
+
 const HEDGING_PHRASES = [
   'i guess',
   'maybe',
@@ -71,6 +106,19 @@ const HEDGING_PHRASES = [
   'sort of',
   'whatever',
   'something like that',
+];
+
+const RU_HEDGING_PHRASES = [
+  'наверное',
+  'может быть',
+  'не уверен',
+  'кажется',
+  'вроде',
+  'хз',
+  'не знаю',
+  'как-то так',
+  'примерно',
+  'просто постав',
 ];
 
 const ASSERTIVE_SIGNALS = [
@@ -91,44 +139,101 @@ const ASSERTIVE_SIGNALS = [
   'reserves',
 ];
 
+const RU_ASSERTIVE_SIGNALS = [
+  'я бы',
+  'сначала',
+  'построю',
+  'использую',
+  'измерю',
+  'профилиру',
+  'гарантиру',
+  'предотврат',
+  'изолиру',
+  'разделю',
+  'ограничу',
+  'добавлю',
+  'включу',
+  'вынесу',
+  'заменю',
+  'поставлю',
+  'сделаю',
+  'стандартизиру',
+  'применя',
+  'оборачив',
+  'исключ',
+  'обязательно',
+];
+
+function normalizeForMatch(text: string): string {
+  return text.trim().toLowerCase().replace(/ё/g, 'е');
+}
+
 export interface EvaluateAnswerInput {
   roleId: RoleId;
   personaId: PersonaId;
   question: InterviewQuestion;
   answerText: string;
+  locale?: AppLocale;
 }
 
 export function evaluateAnswer({
   personaId,
   question,
   answerText,
+  locale = 'en',
 }: EvaluateAnswerInput): EvaluationResult {
   const persona = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
-  const normalized = answerText.trim().toLowerCase();
+  const normalized = normalizeForMatch(answerText);
   const words = normalized.split(/\s+/).filter(Boolean);
   const wordCount = words.length;
 
+  const ruQuestion = QUESTION_RU[question.id];
   const matchedConcepts: string[] = [];
   const missedFlags: string[] = [];
   let earnedWeight = 0;
   let totalWeight = 0;
 
-  for (const concept of question.keyConcepts) {
+  for (let i = 0; i < question.keyConcepts.length; i++) {
+    const concept = question.keyConcepts[i];
+    const ruConcept = ruQuestion?.concepts[i];
     totalWeight += concept.weight;
-    const hit = concept.keywords.some((kw) => normalized.includes(kw.toLowerCase()));
-    if (hit) {
+
+    const hitEn = concept.keywords.some((kw) =>
+      normalized.includes(kw.toLowerCase())
+    );
+    const hitRu = ruConcept
+      ? ruConcept.ruKeywords.some((kw) =>
+          normalized.includes(normalizeForMatch(kw))
+        )
+      : false;
+
+    if (hitEn || hitRu) {
       earnedWeight += concept.weight;
-      matchedConcepts.push(concept.label);
+      matchedConcepts.push(
+        locale === 'ru' && ruConcept ? ruConcept.label : concept.label
+      );
     } else {
-      missedFlags.push(concept.redFlagHint);
+      missedFlags.push(
+        locale === 'ru' && ruConcept ? ruConcept.redFlagHint : concept.redFlagHint
+      );
     }
   }
 
   const conceptRatio = totalWeight > 0 ? earnedWeight / totalWeight : 0;
 
-  const tradeoffHits = TRADEOFF_SIGNALS.filter((sig) => normalized.includes(sig)).length;
-  const hedgeHits = HEDGING_PHRASES.filter((phrase) => normalized.includes(phrase)).length;
-  const assertiveHits = ASSERTIVE_SIGNALS.filter((sig) => normalized.includes(sig)).length;
+  const allTradeoffSignals = [...TRADEOFF_SIGNALS, ...RU_TRADEOFF_SIGNALS];
+  const allHedgingPhrases = [...HEDGING_PHRASES, ...RU_HEDGING_PHRASES];
+  const allAssertiveSignals = [...ASSERTIVE_SIGNALS, ...RU_ASSERTIVE_SIGNALS];
+
+  const tradeoffHits = allTradeoffSignals.filter((sig) =>
+    normalized.includes(sig)
+  ).length;
+  const hedgeHits = allHedgingPhrases.filter((phrase) =>
+    normalized.includes(phrase)
+  ).length;
+  const assertiveHits = allAssertiveSignals.filter((sig) =>
+    normalized.includes(sig)
+  ).length;
 
   // Length adequacy curve: < 12 words is very thin; 35-95 words is strong senior conciseness
   const lengthScore =
@@ -183,28 +288,46 @@ export function evaluateAnswer({
   const strengths: string[] = [];
   if (matchedConcepts.length > 0) {
     strengths.push(
-      `Nailed key concepts: ${matchedConcepts.slice(0, 2).join(' & ')}.`
+      locale === 'ru'
+        ? `Раскрыты ключевые темы: ${matchedConcepts.slice(0, 2).join(' и ')}.`
+        : `Nailed key concepts: ${matchedConcepts.slice(0, 2).join(' & ')}.`
     );
   }
   if (tradeoffHits >= 2) {
-    strengths.push('Articulated explicit engineering trade-offs and failure modes.');
+    strengths.push(
+      locale === 'ru'
+        ? 'Чётко обозначены инженерные компромиссы и сценарии отказов.'
+        : 'Articulated explicit engineering trade-offs and failure modes.'
+    );
   }
   if (assertiveHits >= 2 && hedgeHits === 0 && wordCount >= 25) {
-    strengths.push('Crisp, structured Senior-level delivery with zero hedging.');
+    strengths.push(
+      locale === 'ru'
+        ? 'Уверенная и структурированная подача уровня Senior без лишних сомнений.'
+        : 'Crisp, structured Senior-level delivery with zero hedging.'
+    );
   }
   if (strengths.length === 0) {
-    strengths.push('Attempted a direct answer—add concrete mechanisms and metrics next.');
+    strengths.push(
+      locale === 'ru'
+        ? 'Есть попытка прямого ответа — добавьте конкретные механизмы и метрики.'
+        : 'Attempted a direct answer—add concrete mechanisms and metrics next.'
+    );
   }
 
   const redFlags: string[] = [...missedFlags];
   if (wordCount < 18) {
     redFlags.unshift(
-      'Answer is too brief (<18 words) to demonstrate Senior-level architectural depth.'
+      locale === 'ru'
+        ? 'Ответ слишком короткий (<18 слов) — не хватает архитектурной глубины уровня Senior.'
+        : 'Answer is too brief (<18 words) to demonstrate Senior-level architectural depth.'
     );
   }
   if (hedgeHits > 0) {
     redFlags.push(
-      'Used hedging phrases ("maybe", "I guess", "not sure") that reduce executive confidence.'
+      locale === 'ru'
+        ? 'Использованы неуверенные формулировки («наверное», «кажется», «не уверен»), снижающие вес ответа.'
+        : 'Used hedging phrases ("maybe", "I guess", "not sure") that reduce executive confidence.'
     );
   }
   if (
@@ -212,7 +335,11 @@ export function evaluateAnswer({
     wordCount >= 18 &&
     matchedConcepts.length < question.keyConcepts.length
   ) {
-    redFlags.push('Missing explicit trade-offs, latency/complexity numbers, or fallback edge cases.');
+    redFlags.push(
+      locale === 'ru'
+        ? 'Не хватает явных компромиссов, оценок задержек/сложности или разбора крайних случаев.'
+        : 'Missing explicit trade-offs, latency/complexity numbers, or fallback edge cases.'
+    );
   }
 
   const trimmedFlags = redFlags.slice(0, 4);
@@ -224,6 +351,7 @@ export function evaluateAnswer({
     totalConcepts: question.keyConcepts.length,
     topStrength: matchedConcepts[0],
     topRedFlag: trimmedFlags[0],
+    locale,
   });
 
   return {
@@ -238,9 +366,13 @@ export function evaluateAnswer({
     strengths,
     redFlags: trimmedFlags,
     interviewerReply,
-    seniorAnswer: question.seniorAnswer,
+    seniorAnswer:
+      locale === 'ru' && ruQuestion ? ruQuestion.seniorAnswer : question.seniorAnswer,
     seniorCode: question.seniorCode,
-    seniorTakeaways: question.seniorTakeaways,
+    seniorTakeaways:
+      locale === 'ru' && ruQuestion
+        ? ruQuestion.seniorTakeaways
+        : question.seniorTakeaways,
     source: 'smart-sim',
   };
 }
@@ -252,6 +384,7 @@ function buildPersonaReply({
   totalConcepts,
   topStrength,
   topRedFlag,
+  locale,
 }: {
   personaId: PersonaId;
   overall: number;
@@ -259,7 +392,38 @@ function buildPersonaReply({
   totalConcepts: number;
   topStrength?: string;
   topRedFlag?: string;
+  locale: AppLocale;
 }): string {
+  if (locale === 'ru') {
+    if (personaId === 'chill-cto') {
+      if (overall >= 80) {
+        return `Отличный практичный разбор — особенно здорово, что затронули тему «${topStrength ?? 'продакшн-компромиссов'}». Именно такая инженерная интуиция нам и нужна.`;
+      }
+      if (overall >= 60) {
+        return `Неплохой старт (${matchedCount}/${totalConcepts} ключевых аспектов). На что обратить внимание для прода: ${topRedFlag ?? 'стоит чуть глубже раскрыть крайние случаи.'}`;
+      }
+      return `Ценю прямоту, но для Senior-секции ответ пока поверхностный. Главный пробел: ${topRedFlag ?? 'опишите конкретные механизмы реализации.'}`;
+    }
+
+    if (personaId === 'strict-faang') {
+      if (overall >= 82) {
+        return `Сильный технический сигнал. Вы чётко закрыли ${matchedCount}/${totalConcepts} ключевых механизмов, включая «${topStrength ?? 'обработку сбоев'}».`;
+      }
+      if (overall >= 62) {
+        return `Приемлемо, но до планки Staff не дотягивает. Закрыто ${matchedCount}/${totalConcepts} пунктов, при этом остался заметный пробел: ${topRedFlag ?? 'недостаёт строгости в сценариях отказа.'}`;
+      }
+      return `На этой планке такой ответ не пройдёт. Красный флаг: ${topRedFlag ?? 'недостаточная техническая глубина и отсутствие разбора edge cases.'}`;
+    }
+
+    if (overall >= 80) {
+      return `Чистая ментальная модель. Опора на «${topStrength ?? 'системные инварианты'}» сохраняет устойчивость архитектуры под нагрузкой.`;
+    }
+    if (overall >= 60) {
+      return `Направление верное, но в архитектуре остаётся уязвимый шов: ${topRedFlag ?? 'уточните узкое место и границы отказов.'}`;
+    }
+    return `Давайте уточним модель от первых принципов. Главная слепая зона: ${topRedFlag ?? 'упущены ключевые узкие места и инварианты.'}`;
+  }
+
   if (personaId === 'chill-cto') {
     if (overall >= 80) {
       return `Love that practical breakdown—especially bringing up ${topStrength ?? 'real production trade-offs'}. That's the exact instinct we want on our team.`;

@@ -5,7 +5,9 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { UI_COPY, VERDICT_LABELS } from '../data/i18n';
 import type {
+  AppLocale,
   HireVerdict,
   InterviewQuestion,
   ScoreBreakdown,
@@ -13,6 +15,7 @@ import type {
 } from '../types/interview';
 
 interface ScorecardPanelProps {
+  locale: AppLocale;
   hasEvaluations: boolean;
   overallScore: number;
   verdict: HireVerdict;
@@ -29,13 +32,12 @@ interface ScorecardPanelProps {
 
 const METRIC_META: Array<{
   key: keyof ScoreBreakdown;
-  label: string;
   barClass: string;
 }> = [
-  { key: 'technicalDepth', label: 'Technical Depth', barClass: 'bg-[#4F46E5]' },
-  { key: 'communication', label: 'Communication', barClass: 'bg-[#10B981]' },
-  { key: 'problemSolving', label: 'Problem Solving', barClass: 'bg-[#FACC15]' },
-  { key: 'confidence', label: 'Confidence', barClass: 'bg-sky-500' },
+  { key: 'technicalDepth', barClass: 'bg-[#4F46E5]' },
+  { key: 'communication', barClass: 'bg-[#10B981]' },
+  { key: 'problemSolving', barClass: 'bg-[#FACC15]' },
+  { key: 'confidence', barClass: 'bg-sky-500' },
 ];
 
 function getScoreHeroStyle(verdict: HireVerdict, hasEvaluations: boolean) {
@@ -70,6 +72,7 @@ function getScoreHeroStyle(verdict: HireVerdict, hasEvaluations: boolean) {
 }
 
 export function ScorecardPanel({
+  locale,
   hasEvaluations,
   overallScore,
   verdict,
@@ -84,6 +87,8 @@ export function ScorecardPanel({
   onToggleSeniorAnswer,
 }: ScorecardPanelProps) {
   const [seniorTab, setSeniorTab] = useState<'current' | 'last-turn'>('current');
+  const copy = UI_COPY[locale].scorecard;
+  const verdictLabels = VERDICT_LABELS[locale];
 
   useEffect(() => {
     if (isComplete && latestTurn) {
@@ -111,14 +116,21 @@ export function ScorecardPanel({
     : currentQuestion.seniorTakeaways;
 
   return (
-    <aside aria-label="Live scorecard and feedback" className="flex flex-col gap-5">
+    <aside
+      aria-label={
+        locale === 'ru'
+          ? 'Панель оценки и обратной связи'
+          : 'Live scorecard and feedback'
+      }
+      className="flex flex-col gap-5"
+    >
       {/* Overall Score & 4-Axis Breakdown Card */}
       <section className="tactile-card overflow-hidden">
         <div className={`border-b-2 border-slate-900 p-5 ${heroStyle.container}`}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider opacity-90">
-                Live Candidate Scorecard
+                {copy.title}
               </p>
               <div className="mt-1.5 flex items-baseline gap-2">
                 <span
@@ -138,10 +150,10 @@ export function ScorecardPanel({
                 data-testid="overall-verdict-badge"
                 className={`rounded-xl border-2 border-slate-900 px-3 py-1 text-xs font-extrabold shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] whitespace-nowrap ${heroStyle.badge}`}
               >
-                {hasEvaluations ? verdict : 'Awaiting Q1'}
+                {hasEvaluations ? verdictLabels[verdict] : copy.awaiting}
               </span>
               <span className="font-mono text-xs font-bold opacity-90 tabular-nums">
-                {evaluatedCount} / {totalQuestions} answered
+                {copy.answered(evaluatedCount, totalQuestions)}
               </span>
             </div>
           </div>
@@ -151,17 +163,18 @@ export function ScorecardPanel({
         <div className="p-5 space-y-3.5 bg-white">
           {METRIC_META.map((metric) => {
             const val = hasEvaluations ? breakdown[metric.key] : 0;
+            const axisLabel = copy.axes[metric.key];
             return (
               <div key={metric.key}>
                 <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-800">
-                  <span>{metric.label}</span>
+                  <span>{axisLabel}</span>
                   <span className="font-mono tabular-nums text-slate-900">
                     {hasEvaluations ? `${val}%` : '--'}
                   </span>
                 </div>
                 <div
                   role="progressbar"
-                  aria-label={metric.label}
+                  aria-label={axisLabel}
                   aria-valuenow={val}
                   aria-valuemin={0}
                   aria-valuemax={100}
@@ -180,16 +193,20 @@ export function ScorecardPanel({
 
       {/* Red Flags & Missed Points + Strengths */}
       <section
-        aria-label="Red flags and missed points"
+        aria-label={
+          locale === 'ru'
+            ? 'Красные флаги и упущенные детали'
+            : 'Red flags and missed points'
+        }
         className="rounded-2xl border-2 border-slate-900 bg-rose-50 p-5 shadow-[4px_4px_0px_0px_rgba(15,23,42,1)]"
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-extrabold text-slate-900">
-            🚩 Red Flags &amp; Missed Points
+            {copy.redFlagsTitle}
           </h3>
           {latestEvaluation && (
             <span className="font-mono text-xs font-bold text-rose-700 tabular-nums">
-              {latestEvaluation.redFlags.length} flagged
+              {copy.flaggedCount(latestEvaluation.redFlags.length)}
             </span>
           )}
         </div>
@@ -213,7 +230,7 @@ export function ScorecardPanel({
               </ul>
             ) : (
               <p className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
-                Zero major red flags detected on your last answer!
+                {copy.zeroRedFlags}
               </p>
             )}
 
@@ -221,7 +238,7 @@ export function ScorecardPanel({
             <div className="mt-4 border-t border-rose-200 pt-3.5">
               <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900">
                 <CheckCircle2 className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
-                <span>Strong Signals Detected</span>
+                <span>{copy.strongSignals}</span>
               </h4>
               <ul className="mt-2 space-y-1.5">
                 {latestEvaluation.strengths.map((str, idx) => (
@@ -237,7 +254,7 @@ export function ScorecardPanel({
           </>
         ) : (
           <p className="mt-2.5 text-xs leading-relaxed text-slate-700">
-            Submit your first response on the left to unlock real-time Red Flag detection, missed architectural concepts, and communication calibration.
+            {copy.emptyHint}
           </p>
         )}
       </section>
@@ -250,7 +267,7 @@ export function ScorecardPanel({
           aria-expanded={showSeniorAnswer}
           className="tactile-btn flex w-full items-center justify-between gap-2 rounded-xl border-2 border-slate-900 bg-[#FACC15] px-4 py-3 text-sm font-extrabold text-slate-900 hover:bg-yellow-300"
         >
-          <span>✨ Reveal Senior Answer</span>
+          <span>{copy.revealSenior}</span>
           {showSeniorAnswer ? (
             <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
           ) : (
@@ -266,7 +283,11 @@ export function ScorecardPanel({
             {latestTurn && !isComplete && (
               <div
                 role="group"
-                aria-label="Choose question reference"
+                aria-label={
+                  locale === 'ru'
+                    ? 'Выбор вопроса для эталона'
+                    : 'Choose question reference'
+                }
                 className="inline-flex items-center gap-1 rounded-xl border-2 border-slate-900 bg-slate-100 p-0.5"
               >
                 <button
@@ -279,7 +300,7 @@ export function ScorecardPanel({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Current (Q{currentQuestionNumber})
+                  {copy.currentTab(currentQuestionNumber)}
                 </button>
                 <button
                   type="button"
@@ -291,17 +312,17 @@ export function ScorecardPanel({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Just Answered (Q{evaluatedCount})
+                  {copy.lastTurnTab(evaluatedCount)}
                 </button>
               </div>
             )}
 
             <div className="flex items-start justify-between gap-3">
               <span className="font-bold text-[#4F46E5]">
-                Reference Benchmark · {displayTopic}
+                {copy.benchmark} · {displayTopic}
               </span>
               <span className="font-mono text-[11px] font-bold text-slate-500 whitespace-nowrap shrink-0">
-                Staff / Senior Bar
+                {copy.seniorBar}
               </span>
             </div>
 
@@ -316,7 +337,9 @@ export function ScorecardPanel({
             )}
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <p className="font-bold text-slate-900 mb-1.5">Key Takeaways:</p>
+              <p className="font-bold text-slate-900 mb-1.5">
+                {copy.takeawaysTitle}
+              </p>
               <ul className="list-disc pl-4 space-y-1 text-slate-700">
                 {seniorTakeaways.map((tip, idx) => (
                   <li key={idx}>{tip}</li>

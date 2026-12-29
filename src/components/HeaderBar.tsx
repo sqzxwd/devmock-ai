@@ -1,15 +1,18 @@
-import { Github, Star, Terminal } from 'lucide-react';
+import { Github, Globe, Terminal } from 'lucide-react';
 import { PERSONAS, ROLES } from '../data/interviewBank';
-import type { PersonaId, RoleId } from '../types/interview';
+import { PERSONA_I18N_RU, ROLE_I18N_RU, UI_COPY } from '../data/i18n';
+import type { AppLocale, PersonaId, RoleId } from '../types/interview';
+
+const GITHUB_REPO_URL = 'https://github.com/sqzxwd/devmock-ai';
 
 interface HeaderBarProps {
   selectedRole: RoleId;
   onSelectRole: (role: RoleId) => void;
   selectedPersona: PersonaId;
   onSelectPersona: (persona: PersonaId) => void;
-  isStarred: boolean;
-  starCount: number;
-  onToggleStar: () => void;
+  locale: AppLocale;
+  onChangeLocale: (locale: AppLocale) => void;
+  githubStars: number | null;
   onOpenPro: () => void;
 }
 
@@ -18,15 +21,17 @@ export function HeaderBar({
   onSelectRole,
   selectedPersona,
   onSelectPersona,
-  isStarred,
-  starCount,
-  onToggleStar,
+  locale,
+  onChangeLocale,
+  githubStars,
   onOpenPro,
 }: HeaderBarProps) {
+  const copy = UI_COPY[locale].header;
+
   return (
     <header className="border-b-2 border-slate-900 bg-white/85 backdrop-blur-md">
       <div className="mx-auto max-w-[1400px] px-4 py-3 sm:px-6">
-        {/* Top Row: Brand + GitHub Star + Upgrade to Pro */}
+        {/* Top Row: Brand + Language Switcher + GitHub Star + Upgrade to Pro */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#4F46E5] text-white shadow-[2px_2px_0px_0px_rgba(15,23,42,1)]">
@@ -40,36 +45,65 @@ export function HeaderBar({
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleStar}
-              aria-pressed={isStarred}
-              className={`tactile-btn inline-flex items-center gap-2 rounded-xl border-2 border-slate-900 px-3.5 py-2 text-xs font-bold whitespace-nowrap shrink-0 ${
-                isStarred
-                  ? 'bg-[#FACC15] text-slate-900'
-                  : 'bg-white text-slate-900 hover:bg-slate-50'
-              }`}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div
+              role="group"
+              aria-label={copy.langAria}
+              data-testid="language-switcher"
+              className="inline-flex items-center rounded-xl border-2 border-slate-900 bg-white p-0.5 shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] shrink-0"
+            >
+              <Globe className="ml-2 mr-1 h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => onChangeLocale('en')}
+                aria-pressed={locale === 'en'}
+                className={`rounded-lg px-2 py-1 font-mono text-xs font-extrabold transition-colors whitespace-nowrap ${
+                  locale === 'en'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeLocale('ru')}
+                aria-pressed={locale === 'ru'}
+                className={`rounded-lg px-2 py-1 font-mono text-xs font-extrabold transition-colors whitespace-nowrap ${
+                  locale === 'ru'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                RU
+              </button>
+            </div>
+
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tactile-btn inline-flex items-center gap-2 rounded-xl border-2 border-slate-900 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <Github className="h-4 w-4" aria-hidden="true" />
-              <span>GitHub</span>
-              <Star
-                className={`h-3.5 w-3.5 ${
-                  isStarred ? 'fill-slate-900 text-slate-900' : 'text-amber-500 fill-amber-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="font-mono tabular-nums">
-                {starCount.toLocaleString('en-US')}
-              </span>
-            </button>
+              {githubStars !== null && githubStars > 0 ? (
+                <>
+                  <span>{copy.githubPrefix}</span>
+                  <span className="font-mono tabular-nums">
+                    {githubStars.toLocaleString(locale === 'ru' ? 'ru-RU' : 'en-US')}
+                  </span>
+                </>
+              ) : (
+                <span>{copy.starGithub}</span>
+              )}
+            </a>
 
             <button
               type="button"
               onClick={onOpenPro}
               className="tactile-btn inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-[#4F46E5] px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 whitespace-nowrap shrink-0"
             >
-              <span>Upgrade to Pro ✨</span>
+              <span>{copy.upgradePro}</span>
             </button>
           </div>
         </div>
@@ -78,15 +112,17 @@ export function HeaderBar({
         <div className="mt-3 flex flex-col gap-2.5 border-t border-slate-200 pt-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-slate-500 mr-1 whitespace-nowrap">
-              Role:
+              {copy.roleLabel}
             </span>
             <div
               role="group"
-              aria-label="Target engineering role"
+              aria-label={copy.roleAria}
               className="flex flex-wrap items-center gap-1.5"
             >
               {ROLES.map((role) => {
                 const active = role.id === selectedRole;
+                const roleLabel =
+                  locale === 'ru' ? ROLE_I18N_RU[role.id].label : role.label;
                 return (
                   <button
                     key={role.id}
@@ -99,7 +135,7 @@ export function HeaderBar({
                         : 'border-slate-300 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-900'
                     }`}
                   >
-                    {role.label}
+                    {roleLabel}
                   </button>
                 );
               })}
@@ -108,15 +144,17 @@ export function HeaderBar({
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-slate-500 mr-1 whitespace-nowrap">
-              Interviewer:
+              {copy.interviewerLabel}
             </span>
             <div
               role="group"
-              aria-label="Interviewer personality"
+              aria-label={copy.interviewerAria}
               className="flex flex-wrap items-center gap-1.5"
             >
               {PERSONAS.map((persona) => {
                 const active = persona.id === selectedPersona;
+                const badgeLabel =
+                  locale === 'ru' ? PERSONA_I18N_RU[persona.id].badge : persona.badge;
                 return (
                   <button
                     key={persona.id}
@@ -129,7 +167,7 @@ export function HeaderBar({
                         : 'border-slate-300 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-900'
                     }`}
                   >
-                    {persona.badge}
+                    {badgeLabel}
                   </button>
                 );
               })}

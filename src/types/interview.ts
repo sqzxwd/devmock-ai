@@ -6,6 +6,8 @@ export type RoleId =
 
 export type PersonaId = 'chill-cto' | 'strict-faang' | 'system-guru';
 
+export type AppLocale = 'en' | 'ru';
+
 export type EngineMode = 'smart-sim' | 'gemini-live';
 
 export type InterviewerStatus = 'ready' | 'listening' | 'thinking';

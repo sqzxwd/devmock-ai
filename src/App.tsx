@@ -6,39 +6,77 @@ import { AnswerComposer } from './components/AnswerComposer';
 import { ScorecardPanel } from './components/ScorecardPanel';
 import { ProModal } from './components/ProModal';
 import { PERSONAS, QUESTION_BANK, ROLES } from './data/interviewBank';
+import { PERSONA_I18N_RU, QUESTION_RU, ROLE_I18N_RU } from './data/i18n';
 import { computeSessionAggregate, evaluateAnswer } from './engine/evaluator';
+import { sanitizeLlmEvaluation } from './engine/serverSecurity';
 import type {
+  AppLocale,
   ChatMessage,
   EngineMode,
   EvaluationResult,
   InterviewerStatus,
+  InterviewQuestion,
+  PersonaConfig,
   PersonaId,
+  RoleConfig,
   RoleId,
   TurnRecord,
 } from './types/interview';
 
-function formatTime(): string {
-  return new Date().toLocaleTimeString('en-US', {
+function formatTime(locale: AppLocale): string {
+  return new Date().toLocaleTimeString(locale === 'ru' ? 'ru-RU' : 'en-US', {
     hour: '2-digit',
     minute: '2-digit',
   });
 }
 
-function buildInitialMessages(roleId: RoleId, personaId: PersonaId): ChatMessage[] {
-  const role = ROLES.find((r) => r.id === roleId) ?? ROLES[0];
-  const persona = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
-  const firstQuestion = QUESTION_BANK[roleId][0];
-  const now = formatTime();
+function localizeRole(role: RoleConfig, locale: AppLocale): RoleConfig {
+  if (locale === 'en') return role;
+  const ru = ROLE_I18N_RU[role.id];
+  return ru ? { ...role, ...ru } : role;
+}
+
+function localizePersona(persona: PersonaConfig, locale: AppLocale): PersonaConfig {
+  if (locale === 'en') return persona;
+  const ru = PERSONA_I18N_RU[persona.id];
+  return ru ? { ...persona, ...ru } : persona;
+}
+
+function localizeQuestion(q: InterviewQuestion, locale: AppLocale): InterviewQuestion {
+  if (locale === 'en') return q;
+  const ru = QUESTION_RU[q.id];
+  if (!ru) return q;
+  return {
+    ...q,
+    topic: ru.topic,
+    personaPrompts: ru.personaPrompts,
+    seniorAnswer: ru.seniorAnswer,
+    seniorTakeaways: ru.seniorTakeaways,
+    sampleStrongAnswer: ru.sampleStrongAnswer,
+  };
+}
+
+function buildInitialMessages(
+  roleId: RoleId,
+  personaId: PersonaId,
+  locale: AppLocale
+): ChatMessage[] {
+  const baseRole = ROLES.find((r) => r.id === roleId) ?? ROLES[0];
+  const basePersona = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
+  const role = localizeRole(baseRole, locale);
+  const persona = localizePersona(basePersona, locale);
+  const firstQuestion = localizeQuestion(QUESTION_BANK[roleId][0], locale);
+  const now = formatTime(locale);
 
   return [
     {
-      id: `greet-${roleId}-${personaId}`,
+      id: `greet-${roleId}-${personaId}-${locale}`,
       sender: 'interviewer',
       text: persona.openingGreeting(role.label),
       timestamp: now,
     },
     {
-      id: `q-${firstQuestion.id}-${personaId}`,
+      id: `q-${firstQuestion.id}-${personaId}-${locale}`,
       sender: 'interviewer',
       text: firstQuestion.personaPrompts[personaId],
       topic: firstQuestion.topic,
@@ -50,6 +88,7 @@ function buildInitialMessages(roleId: RoleId, personaId: PersonaId): ChatMessage
 }
 
 export default function App() {
+  const [locale, setLocale] = useState<AppLocale>('en');
   const [selectedRole, setSelectedRole] = useState<RoleId>('frontend-react');
   const [selectedPersona, setSelectedPersona] = useState<PersonaId>('chill-cto');
   const [engineMode, setEngineMode] = useState<EngineMode>('smart-sim');
@@ -58,7 +97,7 @@ export default function App() {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [turns, setTurns] = useState<TurnRecord[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    buildInitialMessages('frontend-react', 'chill-cto')
+    buildInitialMessages('frontend-react', 'chill-cto', 'en')
   );
   const [draftAnswer, setDraftAnswer] = useState('');
   const [isListening, setIsListening] = useState(false);
@@ -66,12 +105,18 @@ export default function App() {
   const [apiError, setApiError] = useState<string | null>(null);
 
   const [showSeniorAnswer, setShowSeniorAnswer] = useState(false);
-  const [isStarred, setIsStarred] = useState(false);
-  const [starCount, setStarCount] = useState(4812);
+  const [githubStars, setGithubStars] = useState<number | null>(null);
   const [isProModalOpen, setIsProModalOpen] = useState(false);
 
   useEffect(() => {
-    fetch('/api/health')
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+
+    fetch('/api/health', { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && typeof data.geminiConfigured === 'boolean') {
@@ -81,18 +126,46 @@ export default function App() {
       .catch(() => {
         // Health check optional when static
       });
+
+    if (import.meta.env.VITE_ENABLE_GITHUB_STARS !== 'false') {
+      fetch('https://api.github.com/repos/sqzxwd/devmock-ai', {
+        headers: { Accept: 'application/vnd.github+json' },
+        referrerPolicy: 'no-referrer',
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && typeof data.stargazers_count === 'number' && data.stargazers_count > 0) {
+            setGithubStars(data.stargazers_count);
+          }
+        })
+        .catch(() => {
+          // Keep fallback 'Star on GitHub ★' when unavailable
+        });
+    }
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, []);
 
-  const currentRole = useMemo(
-    () => ROLES.find((r) => r.id === selectedRole) ?? ROLES[0],
-    [selectedRole]
-  );
-  const currentPersona = useMemo(
-    () => PERSONAS.find((p) => p.id === selectedPersona) ?? PERSONAS[0],
-    [selectedPersona]
+  const currentRole = useMemo(() => {
+    const base = ROLES.find((r) => r.id === selectedRole) ?? ROLES[0];
+    return localizeRole(base, locale);
+  }, [selectedRole, locale]);
+
+  const currentPersona = useMemo(() => {
+    const base = PERSONAS.find((p) => p.id === selectedPersona) ?? PERSONAS[0];
+    return localizePersona(base, locale);
+  }, [selectedPersona, locale]);
+
+  const baseQuestions = QUESTION_BANK[selectedRole];
+  const questions = useMemo(
+    () => baseQuestions.map((q) => localizeQuestion(q, locale)),
+    [baseQuestions, locale]
   );
 
-  const questions = QUESTION_BANK[selectedRole];
   const isComplete = turns.length >= questions.length;
   const activeQuestion =
     questions[Math.min(questionIndex, questions.length - 1)];
@@ -105,24 +178,21 @@ export default function App() {
       ? 'listening'
       : 'ready';
 
-  const resetSession = (nextRole: RoleId, nextPersona: PersonaId) => {
+  const resetSession = (
+    nextRole: RoleId,
+    nextPersona: PersonaId,
+    nextLocale: AppLocale = locale
+  ) => {
+    setLocale(nextLocale);
     setSelectedRole(nextRole);
     setSelectedPersona(nextPersona);
     setQuestionIndex(0);
     setTurns([]);
-    setMessages(buildInitialMessages(nextRole, nextPersona));
+    setMessages(buildInitialMessages(nextRole, nextPersona, nextLocale));
     setDraftAnswer('');
     setShowSeniorAnswer(false);
     setApiError(null);
     setIsThinking(false);
-  };
-
-  const handleToggleStar = () => {
-    setIsStarred((prev) => {
-      const next = !prev;
-      setStarCount((c) => (next ? c + 1 : c - 1));
-      return next;
-    });
   };
 
   const handleInsertSample = () => {
@@ -135,11 +205,12 @@ export default function App() {
     if (!trimmed || isThinking || isComplete) return;
 
     setApiError(null);
+    const baseQ = baseQuestions[questionIndex];
     const currentQ = questions[questionIndex];
     const nextIdx = questionIndex + 1;
     const hasNext = nextIdx < questions.length;
     const nextQ = hasNext ? questions[nextIdx] : null;
-    const timestamp = formatTime();
+    const timestamp = formatTime(locale);
 
     // Append candidate message immediately
     const candidateMsg: ChatMessage = {
@@ -164,31 +235,30 @@ export default function App() {
           body: JSON.stringify({
             roleId: selectedRole,
             personaId: selectedPersona,
-            topic: currentQ.topic,
-            questionPrompt: currentQ.personaPrompts[selectedPersona],
+            questionId: currentQ.id,
             answerText: trimmed,
-            nextQuestionPrompt: nextQ ? nextQ.personaPrompts[selectedPersona] : null,
+            lang: locale,
           }),
         });
 
         const payload = await res.json();
         if (!res.ok) {
-          throw new Error(payload?.error || 'Live Gemini evaluation failed.');
+          throw new Error(
+            payload?.error ||
+              (locale === 'ru'
+                ? 'Ошибка оценки Live Gemini.'
+                : 'Live Gemini evaluation failed.')
+          );
         }
 
+        const sanitized = sanitizeLlmEvaluation(payload, {
+          seniorAnswer: currentQ.seniorAnswer,
+          seniorTakeaways: currentQ.seniorTakeaways,
+        });
+
         evalResult = {
-          overall: Number(payload.overall) || 70,
-          verdict: payload.verdict || 'Hire',
-          breakdown: payload.breakdown,
-          strengths: Array.isArray(payload.strengths) ? payload.strengths : [],
-          redFlags: Array.isArray(payload.redFlags) ? payload.redFlags : [],
-          interviewerReply:
-            payload.interviewerReply || 'Good perspective—let us keep moving.',
-          seniorAnswer: payload.seniorAnswer || currentQ.seniorAnswer,
+          ...sanitized,
           seniorCode: currentQ.seniorCode,
-          seniorTakeaways: Array.isArray(payload.seniorTakeaways)
-            ? payload.seniorTakeaways
-            : currentQ.seniorTakeaways,
           source: 'gemini-live',
         };
       } else {
@@ -197,8 +267,9 @@ export default function App() {
         evalResult = evaluateAnswer({
           roleId: selectedRole,
           personaId: selectedPersona,
-          question: currentQ,
+          question: baseQ,
           answerText: trimmed,
+          locale,
         });
       }
 
@@ -232,7 +303,7 @@ export default function App() {
             id: `reply-${currentQ.id}-${Date.now()}`,
             sender: 'interviewer',
             text: evalResult.interviewerReply,
-            timestamp: formatTime(),
+            timestamp: formatTime(locale),
           },
         ];
 
@@ -244,7 +315,7 @@ export default function App() {
             topic: nextQ.topic,
             questionNumber: nextIdx + 1,
             totalQuestions: questions.length,
-            timestamp: formatTime(),
+            timestamp: formatTime(locale),
           });
         }
 
@@ -258,7 +329,9 @@ export default function App() {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to evaluate response right now.';
+          : locale === 'ru'
+            ? 'Не удалось оценить ответ прямо сейчас.'
+            : 'Unable to evaluate response right now.';
       setApiError(msg);
       // Restore candidate answer back to input on API failure so work isn't lost
       setMessages((prev) => prev.filter((m) => m.id !== candidateMsg.id));
@@ -272,12 +345,16 @@ export default function App() {
     <div className="min-h-screen daylight-mesh flex flex-col">
       <HeaderBar
         selectedRole={selectedRole}
-        onSelectRole={(role) => resetSession(role, selectedPersona)}
+        onSelectRole={(role) => resetSession(role, selectedPersona, locale)}
         selectedPersona={selectedPersona}
-        onSelectPersona={(persona) => resetSession(selectedRole, persona)}
-        isStarred={isStarred}
-        starCount={starCount}
-        onToggleStar={handleToggleStar}
+        onSelectPersona={(persona) => resetSession(selectedRole, persona, locale)}
+        locale={locale}
+        onChangeLocale={(nextLocale) => {
+          if (nextLocale !== locale) {
+            resetSession(selectedRole, selectedPersona, nextLocale);
+          }
+        }}
+        githubStars={githubStars}
         onOpenPro={() => setIsProModalOpen(true)}
       />
 
@@ -297,14 +374,14 @@ export default function App() {
                 }}
                 className="rounded-lg border-2 border-slate-900 bg-white px-3 py-1 text-xs font-bold text-slate-900 hover:bg-slate-50"
               >
-                Switch to Smart Sim
+                {locale === 'ru' ? 'Перейти на Smart Sim' : 'Switch to Smart Sim'}
               </button>
               <button
                 type="button"
                 onClick={() => setApiError(null)}
                 className="rounded-lg border-2 border-slate-900 bg-rose-200 px-2.5 py-1 text-xs font-bold text-slate-900"
               >
-                Dismiss
+                {locale === 'ru' ? 'Закрыть' : 'Dismiss'}
               </button>
             </div>
           </div>
@@ -316,6 +393,7 @@ export default function App() {
             <InterviewerCard
               persona={currentPersona}
               role={currentRole}
+              locale={locale}
               status={status}
               currentQuestionNumber={
                 isComplete ? questions.length : questionIndex + 1
@@ -328,25 +406,31 @@ export default function App() {
                 setEngineMode(mode);
                 setApiError(null);
               }}
-              onRestart={() => resetSession(selectedRole, selectedPersona)}
+              onRestart={() => resetSession(selectedRole, selectedPersona, locale)}
             />
 
             <section
-              aria-label="Live technical interview chat"
+              aria-label={
+                locale === 'ru'
+                  ? 'Чат технического собеседования'
+                  : 'Live technical interview chat'
+              }
               className="tactile-card flex flex-col overflow-hidden"
             >
               <ChatFeed
                 messages={messages}
                 persona={currentPersona}
+                locale={locale}
                 isThinking={isThinking}
                 isComplete={isComplete}
                 finalScore={aggregate.overall}
                 finalVerdict={aggregate.verdict}
-                onRestart={() => resetSession(selectedRole, selectedPersona)}
+                onRestart={() => resetSession(selectedRole, selectedPersona, locale)}
               />
 
               <AnswerComposer
                 value={draftAnswer}
+                locale={locale}
                 onChange={setDraftAnswer}
                 onSubmit={handleSubmitAnswer}
                 onInsertSample={handleInsertSample}
@@ -360,6 +444,7 @@ export default function App() {
           {/* Right Column: Live Scorecard & Red Flags & Senior Answer */}
           <div className="lg:col-span-5">
             <ScorecardPanel
+              locale={locale}
               hasEvaluations={turns.length > 0}
               overallScore={aggregate.overall}
               verdict={aggregate.verdict}
@@ -381,6 +466,7 @@ export default function App() {
 
       <ProModal
         isOpen={isProModalOpen}
+        locale={locale}
         onClose={() => setIsProModalOpen(false)}
       />
     </div>

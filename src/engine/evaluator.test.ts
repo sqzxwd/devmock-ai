@@ -6,6 +6,7 @@ import {
   evaluateAnswer,
   getVerdictLabel,
 } from './evaluator';
+import { QUESTION_RU } from '../data/i18n';
 import type { TurnRecord } from '../types/interview';
 
 test('getVerdictLabel maps score thresholds accurately', () => {
@@ -133,4 +134,50 @@ test('all 20 sampleStrongAnswer responses across every role score high with zero
       );
     }
   }
+});
+
+test('all 20 Russian sampleStrongAnswer responses score high with Russian output and zero red flags', () => {
+  for (const [roleId, questions] of Object.entries(QUESTION_BANK)) {
+    for (const q of questions) {
+      const ruQ = QUESTION_RU[q.id];
+      assert.ok(ruQ, `Missing Russian translation for ${q.id}`);
+      const res = evaluateAnswer({
+        roleId: roleId as keyof typeof QUESTION_BANK,
+        personaId: 'strict-faang',
+        question: q,
+        answerText: ruQ.sampleStrongAnswer,
+        locale: 'ru',
+      });
+      assert.ok(
+        res.overall >= 80,
+        `Expected RU ${q.id} sample answer >= 80 under Strict FAANG, got ${res.overall}`
+      );
+      assert.equal(
+        res.redFlags.length,
+        0,
+        `Expected 0 red flags for RU ${q.id}, got: ${res.redFlags.join(' | ')}`
+      );
+      assert.match(res.interviewerReply, /[а-яА-ЯёЁ]/);
+      assert.match(res.seniorAnswer, /[а-яА-ЯёЁ]/);
+    }
+  }
+});
+
+test('Russian thin and hedging answer produces Russian red flags', () => {
+  const question = QUESTION_BANK['system-design'][0];
+  const res = evaluateAnswer({
+    roleId: 'system-design',
+    personaId: 'strict-faang',
+    question,
+    answerText: 'Наверное, может быть просто поставим Redis кэш, не уверен.',
+    locale: 'ru',
+  });
+
+  assert.ok(res.overall < 55, `Expected low score < 55, got ${res.overall}`);
+  assert.equal(res.verdict, 'Needs Work');
+  assert.ok(
+    res.redFlags.some((f) => f.includes('короткий') || f.includes('неуверенные')),
+    `Expected Russian brief/hedging red flag, got: ${res.redFlags.join(' | ')}`
+  );
+  assert.match(res.interviewerReply, /[а-яА-ЯёЁ]/);
 });

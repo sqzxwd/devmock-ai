@@ -1,5 +1,7 @@
 import { Cpu, RotateCcw, Sparkles, UserCheck } from 'lucide-react';
+import { UI_COPY } from '../data/i18n';
 import type {
+  AppLocale,
   EngineMode,
   InterviewerStatus,
   PersonaConfig,
@@ -9,6 +11,7 @@ import type {
 interface InterviewerCardProps {
   persona: PersonaConfig;
   role: RoleConfig;
+  locale: AppLocale;
   status: InterviewerStatus;
   currentQuestionNumber: number;
   totalQuestions: number;
@@ -24,6 +27,7 @@ const WAVE_HEIGHTS = [38, 72, 54, 92, 65, 84, 46, 88, 60, 74, 42, 62];
 export function InterviewerCard({
   persona,
   role,
+  locale,
   status,
   currentQuestionNumber,
   totalQuestions,
@@ -34,23 +38,24 @@ export function InterviewerCard({
   onRestart,
 }: InterviewerCardProps) {
   const isAnimatingWave = status === 'listening' || status === 'thinking';
+  const copy = UI_COPY[locale].card;
 
   const statusConfig: Record<
     InterviewerStatus,
     { label: string; badgeClass: string; barColor: string }
   > = {
     ready: {
-      label: isComplete ? 'Interview Complete' : 'Ready for Answer',
+      label: isComplete ? copy.complete : copy.ready,
       badgeClass: 'bg-emerald-100 text-emerald-900 border-slate-900',
       barColor: 'bg-[#10B981]',
     },
     listening: {
-      label: 'Listening...',
+      label: copy.listening,
       badgeClass: 'bg-rose-100 text-rose-900 border-slate-900',
       barColor: 'bg-[#F43F5E]',
     },
     thinking: {
-      label: 'Thinking...',
+      label: copy.thinking,
       badgeClass: 'bg-indigo-100 text-indigo-900 border-slate-900',
       barColor: 'bg-[#4F46E5]',
     },
@@ -60,7 +65,11 @@ export function InterviewerCard({
 
   return (
     <section
-      aria-label="Interviewer profile and live status"
+      aria-label={
+        locale === 'ru'
+          ? 'Профиль интервьюера и статус'
+          : 'Interviewer profile and live status'
+      }
       className={`tactile-card p-4 sm:p-5 transition-colors duration-200 ${persona.cardAccentClass}`}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -108,8 +117,8 @@ export function InterviewerCard({
               </span>
               <span className="font-mono tabular-nums text-[#4F46E5]">
                 {isComplete
-                  ? `${totalQuestions}/${totalQuestions} Completed`
-                  : `Question ${currentQuestionNumber} of ${totalQuestions}`}
+                  ? copy.completedOf(totalQuestions)
+                  : copy.questionOf(currentQuestionNumber, totalQuestions)}
               </span>
             </div>
           </div>
@@ -125,7 +134,11 @@ export function InterviewerCard({
           </div>
 
           <div
-            aria-label="Live interviewer audio waveform"
+            aria-label={
+              locale === 'ru'
+                ? 'Индикатор голосовой активности'
+                : 'Live interviewer audio waveform'
+            }
             className="flex h-8 items-center gap-1 rounded-xl border-2 border-slate-900 bg-slate-50 px-2.5"
           >
             {WAVE_HEIGHTS.map((height, idx) => (
@@ -148,7 +161,9 @@ export function InterviewerCard({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
         <div
           role="group"
-          aria-label="Evaluation engine mode"
+          aria-label={
+            locale === 'ru' ? 'Режим оценки ответов' : 'Evaluation engine mode'
+          }
           className="inline-flex items-center rounded-xl border-2 border-slate-900 bg-slate-100 p-0.5"
         >
           <button
@@ -162,7 +177,7 @@ export function InterviewerCard({
             }`}
           >
             <Cpu className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
-            <span>Smart Sim</span>
+            <span>{copy.smartSim}</span>
           </button>
           <button
             type="button"
@@ -175,14 +190,14 @@ export function InterviewerCard({
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Live Gemini AI</span>
+            <span>{copy.geminiLive}</span>
           </button>
         </div>
 
         <div className="flex items-center gap-2">
           {engineMode === 'gemini-live' && geminiConfigured === false && (
             <span className="text-[11px] font-semibold text-rose-600">
-              API key missing in Secrets
+              {copy.missingKey}
             </span>
           )}
           <button
@@ -191,7 +206,7 @@ export function InterviewerCard({
             className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-white px-3 py-1 text-xs font-bold text-slate-900 hover:bg-slate-100 transition-colors whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Restart Session</span>
+            <span>{copy.restart}</span>
           </button>
         </div>
       </div>

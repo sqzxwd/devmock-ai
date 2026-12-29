@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Mic, MicOff, Wand2 } from 'lucide-react';
+import { UI_COPY } from '../data/i18n';
+import type { AppLocale } from '../types/interview';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -39,6 +41,7 @@ interface WindowWithSpeech extends Window {
 
 interface AnswerComposerProps {
   value: string;
+  locale: AppLocale;
   onChange: (nextValue: string) => void;
   onSubmit: () => void;
   onInsertSample: () => void;
@@ -49,6 +52,7 @@ interface AnswerComposerProps {
 
 export function AnswerComposer({
   value,
+  locale,
   onChange,
   onSubmit,
   onInsertSample,
@@ -61,6 +65,7 @@ export function AnswerComposer({
   const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const latestValueRef = useRef(value);
+  const copy = UI_COPY[locale].composer;
 
   useEffect(() => {
     latestValueRef.current = value;
@@ -92,6 +97,19 @@ export function AnswerComposer({
     onListeningChange(false);
   };
 
+  useEffect(() => {
+    if ((disabled || isComplete) && isRecording) {
+      stopRecording();
+    }
+  }, [disabled, isComplete, isRecording]);
+
+  useEffect(() => {
+    if (isRecording) {
+      stopRecording();
+    }
+    setSpeechNotice(null);
+  }, [locale]);
+
   const toggleVoiceInput = () => {
     if (isRecording) {
       stopRecording();
@@ -103,9 +121,7 @@ export function AnswerComposer({
     const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
 
     if (!SpeechCtor) {
-      setSpeechNotice(
-        'Voice input requires Chrome, Edge, or Safari Web Speech API. Type your answer below or click Sample Answer.'
-      );
+      setSpeechNotice(copy.noSpeechApi);
       return;
     }
 
@@ -113,7 +129,7 @@ export function AnswerComposer({
       const recognition = new SpeechCtor();
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = 'en-US';
+      recognition.lang = locale === 'ru' ? 'ru-RU' : 'en-US';
 
       recognition.onresult = (event) => {
         let finalChunk = '';
@@ -139,9 +155,9 @@ export function AnswerComposer({
 
       recognition.onerror = (event) => {
         if (event.error === 'not-allowed') {
-          setSpeechNotice('Microphone permission was denied. Allow mic access or type your response.');
+          setSpeechNotice(copy.micDenied);
         } else if (event.error !== 'aborted') {
-          setSpeechNotice(`Voice capture stopped (${event.error}). You can continue typing.`);
+          setSpeechNotice(copy.micError(event.error));
         }
         stopRecording();
       };
@@ -154,10 +170,11 @@ export function AnswerComposer({
 
       recognitionRef.current = recognition;
       recognition.start();
+      setSpeechNotice(copy.micActive);
       setIsRecording(true);
       onListeningChange(true);
     } catch {
-      setSpeechNotice('Could not start voice recognition in this browser context.');
+      setSpeechNotice(copy.micStartFailed);
       stopRecording();
     }
   };
@@ -174,12 +191,12 @@ export function AnswerComposer({
   return (
     <div className="border-t-2 border-slate-900 bg-slate-50/80 p-4 rounded-b-2xl">
       <label htmlFor="candidate-answer-input" className="sr-only">
-        Your interview answer
+        {copy.label}
       </label>
 
       {interimText && (
         <div className="mb-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-900">
-          Hearing: <span className="italic">{interimText}</span>
+          {copy.hearing} <span className="italic">{interimText}</span>
         </div>
       )}
 
@@ -195,15 +212,12 @@ export function AnswerComposer({
       <textarea
         id="candidate-answer-input"
         rows={3}
+        maxLength={4000}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
         disabled={disabled || isComplete}
-        placeholder={
-          isComplete
-            ? 'Interview complete! Click "Start New Interview" to practice another round.'
-            : 'Explain your architecture, trade-offs, and edge cases... (Ctrl/Cmd + Enter to send)'
-        }
+        placeholder={isComplete ? copy.placeholderComplete : copy.placeholderActive}
         className="w-full resize-none rounded-xl border-2 border-slate-900 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4F46E5] disabled:bg-slate-100 disabled:text-slate-500"
       />
 
@@ -213,7 +227,7 @@ export function AnswerComposer({
             type="button"
             onClick={toggleVoiceInput}
             disabled={disabled || isComplete}
-            aria-label={isRecording ? 'Stop voice recording' : 'Start voice answer'}
+            aria-label={isRecording ? copy.voiceStop : copy.voiceStart}
             aria-pressed={isRecording}
             className={`tactile-btn inline-flex items-center gap-2 rounded-xl border-2 border-slate-900 px-3.5 py-2 text-xs font-bold whitespace-nowrap disabled:opacity-50 ${
               isRecording
@@ -224,12 +238,12 @@ export function AnswerComposer({
             {isRecording ? (
               <>
                 <MicOff className="h-4 w-4" aria-hidden="true" />
-                <span>Stop Mic</span>
+                <span>{copy.voiceStop}</span>
               </>
             ) : (
               <>
                 <Mic className="h-4 w-4" aria-hidden="true" />
-                <span>Voice Answer</span>
+                <span>{copy.voiceStart}</span>
               </>
             )}
           </button>
@@ -241,7 +255,7 @@ export function AnswerComposer({
             className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors whitespace-nowrap disabled:opacity-50"
           >
             <Wand2 className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
-            <span>Sample Answer</span>
+            <span>{copy.sampleAnswer}</span>
           </button>
         </div>
 
@@ -254,7 +268,7 @@ export function AnswerComposer({
           disabled={disabled || isComplete || !value.trim()}
           className="tactile-btn inline-flex items-center gap-2 rounded-xl border-2 border-slate-900 bg-[#4F46E5] px-5 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 whitespace-nowrap disabled:opacity-45 disabled:shadow-none"
         >
-          <span>Send Answer</span>
+          <span>{copy.sendAnswer}</span>
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
